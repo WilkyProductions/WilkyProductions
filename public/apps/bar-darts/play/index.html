@@ -237,6 +237,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--chalk);outline-
 .left.done{color:var(--muted);border-style:dashed;text-decoration:line-through}
 .team .players span.isdone{opacity:.6}
 .team.done{opacity:.62}
+.team.leftp{opacity:.42;order:99}
+.lefttag{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:6px;font-family:var(--font-body);font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--muted);vertical-align:middle}
+.players span.gone{text-decoration:line-through;opacity:.55}
+.droplist{display:flex;flex-direction:column;gap:8px}
+.droprow{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px 8px 14px;background:var(--bg)}
+.droprow .dn{flex:1;font-weight:700;font-size:18px;color:var(--tc)}
+.droprow .ds{color:var(--muted);font-size:13px}
 .team .right .left{margin-top:4px}
 
 .card{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:12px 14px}
@@ -535,6 +542,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--chalk);outline-
   .gcard{min-height:0;padding:16px}
   .gcard .gname,.gcard.feature .gname{font-size:38px}
 }
+@media (max-width:460px){
+  .top{gap:6px 5px}
+  .top .btn{padding:6px 7px;font-size:12px;letter-spacing:0}
+}
+@media (max-width:400px){
+  .top .btn .wd{display:none}
+}
 </style>
 
 <div class="wrap" id="app"></div>
@@ -564,7 +578,36 @@ function load(){try{const d=JSON.parse(localStorage.getItem(STORE)||'null');if(d
 function snap(){history.push(JSON.stringify(S))}
 
 const NT=()=>S.teams.length;const PP=()=>S.teams[0].players.length;const TPR=()=>NT()*PP();
-function current(){const N=NT();const team=S.turnIdx%N;const p=Math.floor(S.turnIdx/N);return{team,player:p,name:S.teams[team].players[p]}}
+function current(){const N=NT();const team=S.turnIdx%N;const p=Math.floor(S.turnIdx/N);return{team,player:p,name:slotName(team,p)}}
+/* dropping players mid-game: a dropped player's teammate takes their turns; a team with nobody left sits out */
+const tGone=(t,p)=>!!(S.left&&S.left[t+':'+p]);
+const tOut=t=>!!(S.teams[t]&&S.teams[t].left);
+function slotName(t,p){const pl=S.teams[t].players;if(!tGone(t,p))return pl[p];for(let k=1;k<pl.length;k++){const q=(p+k)%pl.length;if(!tGone(t,q))return pl[q]}return pl[p]}
+function stepSlot(){S.turnIdx++;if(S.turnIdx===TPR()){S.turnIdx=0;S.round++;S.roundTimes=S.roundTimes||[];S.roundTimes.push(Date.now()-(S.roundStartedAt||Date.now()));S.roundStartedAt=Date.now()}}
+function moveOn(){S.pending=false;S.darts=[];S.turn=[];let g=0;do{stepSlot()}while(tOut(S.turnIdx%NT())&&++g<TPR()*2)}
+function tDrop(t,p){if(!S||S.phase!=='play')return;snap();S.left=S.left||{};const Tm=S.teams[t],who=Tm.players[p],c=current();
+  S.left[t+':'+p]=true;let text;
+  if(Tm.players.every((_,k)=>tGone(t,k))){Tm.left=true;let freed=0;for(const n of [...ORDER,25]){if(S.terr[n].owner===t){S.terr[n].owner=null;S.terr[n].s=0;freed++}}
+    text=`left the game${freed?` · ${freed} number${freed>1?'s':''} back up for grabs`:''}`}
+  else text=`left the game · ${slotName(t,p)} throws for ${Tm.name}`;
+  S.feed.unshift({team:t,who,label:'LEFT',text,kind:'left',r:S.round});
+  const alive=S.teams.map((_,i)=>i).filter(i=>!tOut(i));
+  if(alive.length<=1){S.phase='over';S.pending=false;S.endedAt=Date.now()}
+  else if(Tm.left&&c.team===t&&!S.pending){if(!nextUp()){S.phase='over';S.endedAt=Date.now()}else moveOn()}
+  else if(S.pending&&!nextUp()){S.phase='over';S.endedAt=Date.now()}
+  ui.drop=null;save();render()}
+function dropHTML(){const d=ui.drop;if(!d)return'';
+  if(d.t!=null){const Tm=S.teams[d.t],who=Tm.players[d.p],last=Tm.players.filter((_,k)=>!tGone(d.t,k)).length===1,mate=last?null:Tm.players.find((x,k)=>k!==d.p&&!tGone(d.t,k));
+    return`<div class="overlay" style="z-index:40"><div class="result" role="dialog" aria-label="Drop ${esc(who)}" style="max-width:560px">
+      <h2 class="winner" style="font-size:36px;color:var(--t${d.t})">Drop ${esc(who)}?</h2>
+      <div style="color:var(--muted)">${last?`${PP()>1?esc(Tm.name)+' has nobody left, so the team':esc(who)} sits out the rest of the game. ${PP()>1?'Its':'Their'} numbers go back up for grabs.`:`${esc(mate)} takes ${esc(who)}'s turns for ${esc(Tm.name)}.`} Tap Undo if it was a mistake.</div>
+      <div class="actions"><button type="button" class="btn primary big" data-act="drop-yes">Drop ${esc(who)}</button><button type="button" class="btn big" data-act="drop-list">Keep ${esc(who)}</button></div></div></div>`}
+  const rows=[];S.teams.forEach((Tm,t)=>{if(tOut(t))return;Tm.players.forEach((nm,p)=>{if(tGone(t,p))return;
+    rows.push(`<div class="droprow" style="--tc:var(--t${t})"><span class="dn">${esc(nm)}${PP()>1?` <span class="ds">${esc(Tm.name)}</span>`:''}</span><button type="button" class="btn" data-act="drop-ask" data-t="${t}" data-p="${p}">Drop</button></div>`)})});
+  return`<div class="overlay" style="z-index:40"><div class="result" role="dialog" aria-label="Drop a player" style="max-width:560px">
+    <h2 class="winner" style="font-size:36px">Drop a player</h2><div style="color:var(--muted)">Someone has to leave? Take them out and the game keeps going without them.</div>
+    <div class="droplist">${rows.join('')}</div>
+    <button type="button" class="btn big" data-act="drop-close">Done</button></div></div>`}
 const TURF_ALL=()=>[...ORDER,25].filter(n=>S.terr[n].owner!=null).length;
 function timeLeftMs(){return S.timeLimit*60000-((S.endedAt||Date.now())-S.startedAt)}
 // time/claim modes: once the end condition hits, finish the current round so everyone gets the same turns
@@ -574,7 +617,7 @@ function roundLabel(){return(S.fog?'<b>Fog of War</b> · ':'')+roundLabel0()}
 function roundLabel0(){if(!S.mode||S.mode==='rounds')return`Round <b>${Math.min(S.round,S.rounds)}</b> of ${S.rounds}`;
   if(S.finalRound)return`<b>Final round</b>${S.mode==='claim'?' · all turf claimed':' · time is up'}`;
   return S.mode==='time'?`Round <b>${S.round}</b> · ${S.timeLimit} min game`:`Round <b>${S.round}</b> · <b>${TURF_ALL()}</b>/21 claimed`}
-function nextUp(){const N=NT();let t=S.turnIdx+1,r=S.round;if(t===TPR()){t=0;r++}if(r>S.rounds)return null;const team=t%N;return{team,name:S.teams[team].players[Math.floor(t/N)]}}
+function nextUp(){const N=NT();let t=S.turnIdx,r=S.round;for(let g=0;g<TPR()*2;g++){t++;if(t===TPR()){t=0;r++}if(r>S.rounds)return null;const team=t%N;if(!tOut(team))return{team,name:slotName(team,Math.floor(t/N))}}return null}
 function numName(n){return n===25?'Bull':String(n)}
 const RSTORE='darts.roster.v1';
 function rosterGet(){try{const r=JSON.parse(localStorage.getItem(RSTORE)||'[]');return Array.isArray(r)?r:[]}catch(e){return[]}}
@@ -658,7 +701,7 @@ function showOff(name){const pen=S.penalty==null?0.5:S.penalty;let el=$('#offtoa
   el.innerHTML=`<div class="inner"><div class="big">Off the board!</div><div class="quip">${esc(QUIPS[Math.floor(Math.random()*QUIPS.length)])}</div>${pen?`<div class="pen">−${pen} ${esc(name)}</div>`:''}</div>`;
   document.body.appendChild(el);const bb=$('#boardbox');if(bb){bb.classList.remove('shake');void bb.offsetWidth;bb.classList.add('shake')}
   clearTimeout(offTimer);offTimer=setTimeout(()=>{el.remove()},1950)}
-function advance(){snap();S.pending=false;S.darts=[];S.turn=[];S.turnIdx++;if(S.turnIdx===TPR()){S.turnIdx=0;S.round++;S.roundTimes=S.roundTimes||[];S.roundTimes.push(Date.now()-(S.roundStartedAt||Date.now()));S.roundStartedAt=Date.now()}save();render()}
+function advance(){snap();moveOn();save();render()}
 function undo(){if(!history.length)return;S=JSON.parse(history.pop());ui.confirm=false;save();render()}
 
 /* ---------- board svg ---------- */
@@ -798,8 +841,9 @@ function gameShell(){return`
     <div class="titleblock"><h1 class="brand"><span>Turf</span><em>War</em></h1>
     <div class="round" id="round"></div><div class="timer" id="timer"></div></div>
     <div class="spacer"></div>
-    <button class="btn" id="undo">↶ Undo</button>
+    <button class="btn" id="undo" aria-label="Undo">↶<span class="wd"> Undo</span></button>
     <button class="btn" data-act="settings-open">Settings</button>
+    <button class="btn" data-act="drop-open" id="dropbtn">Players</button>
     <button class="btn" data-act="g-menu">All games</button>
     <button class="btn" id="newgame">New game</button>
   </header>
@@ -821,7 +865,7 @@ function gameShell(){return`
       <details class="card rules"><summary style="cursor:pointer;font-weight:600">Full rules</summary><ol style="margin-top:10px">${rulesHTML()}</ol></details>
     </aside>
   </div>
-  <div id="resultslot"></div><div id="settingsslot"></div>`}
+  <div id="resultslot"></div><div id="settingsslot"></div><div id="dropslot"></div>`}
 
 function bindGame(){
   $('#board').addEventListener('click',e=>{const p=e.target.closest('.seg');
@@ -840,6 +884,10 @@ function bindApp(){
     if(a==='tb-reroll'){snap();S.tb.target=pickTarget(S.tb.target);save();render()}
     if(a==='extend'){snap();S.finalRound=true;S.rounds+=+b.dataset.k;S.phase='play';S.endedAt=null;S.tbWinner=null;S.tb=null;S.pending=true;ui.review=false;save();render()}
     if(a==='next')advance();
+    if(a==='drop-open'||a==='drop-list'){ui.drop={};render()}
+    if(a==='drop-close'){ui.drop=null;render()}
+    if(a==='drop-ask'){ui.drop={t:+b.dataset.t,p:+b.dataset.p};render()}
+    if(a==='drop-yes'&&ui.drop&&ui.drop.t!=null)tDrop(ui.drop.t,ui.drop.p);
     if(a==='keep'){ui.confirm=false;fillGame()}
     if(a==='end'||a==='setup'){S=null;history=[];ui.confirm=false;save();render()}
     if(a==='rematch'){const cfg={fog:S.fog,teams:S.teams,numTeams:S.teams.length,rounds:S.mode&&S.mode!=='rounds'?(S.baseRounds||8):S.rounds,penalty:S.penalty,mode:S.mode||'rounds',minutes:S.timeLimit};S=newGame(cfg);history=[];save();render()}
@@ -876,21 +924,21 @@ function feedHTML(feed){let out='',lastR=null;
   return out}
 function playerStats(){const m=new Map();
   S.teams.forEach((t,i)=>t.players.forEach(p=>m.set(i+'|'+p,{team:i,name:p,darts:0,gain:0,dmg:0,lock:0,steal:0,brk:0,off:0})));
-  for(const f of S.feed){if(f.tb)continue;const k=f.team+'|'+f.who;if(!m.has(k))m.set(k,{team:f.team,name:f.who,darts:0,gain:0,dmg:0,lock:0,steal:0,brk:0,off:0});const p=m.get(k);
+  for(const f of S.feed){if(f.tb||f.kind==='left')continue;const k=f.team+'|'+f.who;if(!m.has(k))m.set(k,{team:f.team,name:f.who,darts:0,gain:0,dmg:0,lock:0,steal:0,brk:0,off:0});const p=m.get(k);
     p.darts++;p.gain+=f.d||0;(f.opp||[]).forEach(([,v])=>{if(v<0)p.dmg-=v});
     if(f.kind==='lock')p.lock++;if(f.kind==='steal')p.steal++;if(f.kind==='break')p.brk++;if(f.kind==='off'||f.label==='OFF')p.off++}
   const arr=[...m.values()].map(p=>({...p,gain:+p.gain.toFixed(2),dmg:+p.dmg.toFixed(2),impact:+(p.gain+p.dmg).toFixed(2)}));
   return arr.sort((a,b)=>b.impact-a.impact||b.gain-a.gain)}
-function dartsLeft(i,k){if(!S||S.phase!=='play')return 0;if(S.mode&&S.mode!=='rounds'&&!S.finalRound)return null;const N=NT(),slot=k*N+i;
+function dartsLeft(i,k){if(!S||S.phase!=='play'||tOut(i))return 0;if(S.mode&&S.mode!=='rounds'&&!S.finalRound)return null;const N=NT(),slot=k*N+i;
   let d=(S.rounds-S.round)*3;if(slot>S.turnIdx)d+=3;else if(slot===S.turnIdx&&!S.pending)d+=3-S.darts.length;return Math.max(0,d)}
 const leftBadge=n=>n==null?'':n?`<span class="left" title="Darts left in the game">${n} left</span>`:'<span class="left done">Done</span>';
 // 4 players x 6 rounds = about 30 minutes, so each turn is about 1.25 minutes
 function estMin(turns){return Math.max(5,Math.round(turns*1.25/5)*5)}
 function extendBtns(){const t=NT()*PP();return[1,2,3].map(k=>`<button class="btn big" data-act="extend" data-k="${k}">+${k} round${k>1?'s':''} <span style="color:var(--muted);font-weight:500">~${Math.max(1,Math.round(k*t*1.25))} min</span></button>`).join('')}
-function topTied(){const T=S.teams.map((_,i)=>({i,v:tally(i).total}));const lead=Math.max(...T.map(x=>x.v));return T.filter(x=>x.v===lead).map(x=>x.i)}
+function topTied(){const T=S.teams.map((_,i)=>({i,v:tally(i).total})).filter(x=>!tOut(x.i));const lead=Math.max(...T.map(x=>x.v));return T.filter(x=>x.v===lead).map(x=>x.i)}
 function pickTarget(prev){const opts=[...ORDER,25].filter(n=>n!==prev);return opts[Math.floor(Math.random()*opts.length)]}
 function startTB(){snap();const sides=topTied();S.tb={sides,target:pickTarget(),cycle:1,idx:0,cycleHits:[],log:[],msg:''};S.phase='tb';S.pending=false;S.endedAt=null;ui.review=false;save();render()}
-function tbWho(side){const pl=S.teams[side].players;return pl[(S.tb.cycle-1)%pl.length]}
+function tbWho(side){const pl=S.teams[side].players;return slotName(side,(S.tb.cycle-1)%pl.length)}
 function tbThrow(n,mult){if(!S||S.phase!=='tb')return;buzz(n);snap();const tb=S.tb,side=tb.sides[tb.idx],who=tbWho(side);setTimeout(()=>hitPop(n,mult,`var(--t${side})`),0);
   const hit=n===tb.target;const label=n<=0?(n===-1?'OFF':'Miss'):hitLabel(n,mult);
   tb.log.push({team:side,who,hit,label,cycle:tb.cycle});if(hit)tb.cycleHits.push(side);
@@ -915,24 +963,26 @@ function fillGame(){
   $('#round').innerHTML=inTB?'<b>Tiebreaker</b>':roundLabel();
   $('#tbslot').innerHTML=inTB?tbHTML():'';
   $('#undo').disabled=!history.length;
+  {const ds=$('#dropslot');if(ds)ds.innerHTML=S.phase==='play'?dropHTML():'';const db=$('#dropbtn');if(db)db.hidden=S.phase!=='play'}
   $('#confirmslot').innerHTML=ui.confirm?`<div class="confirm"><span>End this game and go back to setup? Scores will be cleared.</span><button class="btn" data-act="keep">Keep playing</button><button class="btn primary" data-act="end">End game</button></div>`:'';
   // teams
   const tm=$('#teams');
   const prev={};tm.querySelectorAll('.team').forEach(el=>prev[el.dataset.t]=el.getBoundingClientRect().top);
   const T=S.teams.map((_,i)=>({i,t:tally(i)}));
-  T.sort((x,y)=>y.t.total-x.t.total||y.t.locks-x.t.locks||x.i-y.i);
+  T.sort((x,y)=>tOut(x.i)-tOut(y.i)||y.t.total-x.t.total||y.t.locks-x.t.locks||x.i-y.i);
   const lead=T[0].t.total;
   tm.innerHTML=T.map((r,k)=>{const i=r.i,Tm=S.teams[i],t=r.t;const active=!over&&!S.pending&&c.team===i;
     const rank=T.findIndex(x=>x.t.total===t.total)+1;const upIdx=c.team===i&&!S.pending?c.player:-1;
     const dl=Tm.players.map((_,k2)=>dartsLeft(i,k2)),allDone=dl.every(x=>x===0)&&!over;
     const gap=t.total===lead?(T.filter(x=>x.t.total===lead).length>1?'Tied':'Leader'):`${+(lead-t.total).toFixed(1)} back`;
+    if(tOut(i))return`<div class="team leftp" data-t="${i}" style="--tc:var(--t${i})"><div class="rank">–</div><div class="mid"><div class="name">${esc(Tm.name)}<span class="lefttag">LEFT</span></div><div class="stats">Left the game · numbers released</div></div><div class="right"><div class="score">${t.total}</div></div></div>`;
     return`<div class="team${active?' active':''}${rank===1?' first':''}${allDone?' done':''}" data-t="${i}" style="--tc:var(--t${i})">
       <div class="rank">${rank}</div>
       <div class="mid"><div class="name">${esc(Tm.name)}</div>
-      ${Tm.players.length===1?'':`<div class="players">${Tm.players.map((p,k2)=>`<span class="${k2===upIdx&&!over?'up':''}${!over&&dl[k2]===0?' isdone':''}">${esc(p)}${over?'':leftBadge(dl[k2])}</span>`).join('')}</div>`}
+      ${Tm.players.length===1?'':`<div class="players">${Tm.players.map((p,k2)=>tGone(i,k2)?`<span class="gone">${esc(p)}</span>`:`<span class="${k2===upIdx&&!over?'up':''}${!over&&dl[k2]===0?' isdone':''}">${esc(p)}${over?'':leftBadge(dl[k2])}</span>`).join('')}</div>`}
       <div class="stats">${t.held} numbers${S.fog&&!over&&i!==c.team?' · <span style="opacity:.6">strength hidden</span>':` · ${t.locks} locked`}${t.chain?` · chain +${t.chain}`:''}${t.pen?` · <span style="color:#ff8f8f">−${t.pen} off</span>`:''}</div></div>
       <div class="right"><div class="score">${t.total}</div><div class="gap">${gap}</div>${Tm.players.length===1&&!over?leftBadge(dl[0]):''}</div></div>`}).join('');
-  $('#mini').innerHTML=T.map(r=>`<span class="mchip${!over&&c.team===r.i?' on':''}" style="--tc:var(--t${r.i})">${esc(S.teams[r.i].name)} <b>${r.t.total}</b></span>`).join('');
+  $('#mini').innerHTML=T.filter(r=>!tOut(r.i)).map(r=>`<span class="mchip${!over&&c.team===r.i?' on':''}" style="--tc:var(--t${r.i})">${esc(S.teams[r.i].name)} <b>${r.t.total}</b></span>`).join('');
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches)tm.querySelectorAll('.team').forEach(el=>{const p=prev[el.dataset.t];if(p==null)return;const d=p-el.getBoundingClientRect().top;
     if(Math.abs(d)>2&&el.animate)el.animate([{transform:`translateY(${d}px)`},{transform:'none'}],{duration:450,easing:'cubic-bezier(.2,.8,.2,1)'})});
   // feed
@@ -991,7 +1041,7 @@ function recapHTML(lt,n){
     <ul class="recaplist">${turn.map(d=>`<li class="${HOT.includes(d.kind)?'hot':''}"><span class="lbl">${d.label}</span><span class="txt">${esc(d.text)}</span><span class="dd ${d.d==null||d.d===0?'zero':d.d>0?'pos':'neg'}">${d.d==null?'':fmtD(d.d)}</span></li>`).join('')}</ul>
     <div class="minis">${minis}</div>
     <div class="nextrow"><div><div class="eyebrow">Up next</div><div class="who" style="color:var(--t${n.team})">${esc(n.name)}</div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn big" data-act="undo">↶ Undo last dart</button><button class="btn primary big" data-act="next">Start ${esc(n.name)}'s turn</button></div></div></div>`;
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn big" data-act="undo">↶ Undo last dart</button><button class="btn big" data-act="drop-open">Drop a player</button><button class="btn primary big" data-act="next">Start ${esc(n.name)}'s turn</button></div></div></div>`;
 }
 
 function readSettings(){const d=ui.settings;d.teams.forEach((t,i)=>{
@@ -1030,18 +1080,19 @@ function shameHTML(){const e=Object.entries(S.shame||{}).sort((a,b)=>b[1]-a[1]);
   return`<div class="shame">Wall of shame: <b>${worst.join(' and ')}</b> missed the board ${top} time${top>1?'s':''}.</div>`}
 function resultView(){
   const T=S.teams.map((_,i)=>tally(i));
-  const rank=T.map((t,i)=>i).sort((x,y)=>T[y].total-T[x].total||T[y].locks-T[x].locks);
-  const a=T[rank[0]],b=T[rank[1]];
-  const tied=a.total===b.total;const w=tied?(S.tbWinner!=null?S.tbWinner:null):rank[0];
+  const rank=T.map((t,i)=>i).sort((x,y)=>tOut(x)-tOut(y)||T[y].total-T[x].total||T[y].locks-T[x].locks);
+  const act=rank.filter(i=>!tOut(i));
+  const a=T[act[0]],b=act.length>1?T[act[1]]:null;
+  const tied=!!b&&a.total===b.total;const w=tied?(S.tbWinner!=null?S.tbWinner:null):act[0];
   const tiedNames=topTied().map(i=>esc(S.teams[i].name));
   const head=w===null?`Tied at ${a.total}`:`${esc(S.teams[w].name)} wins`;
-  const sub=w===null?`${tiedNames.join(' and ')} are level. Settle it with a tiebreaker or play more rounds.`:tied?`Won the tiebreaker on ${numName(S.tbTarget)} after a ${a.total}–${a.total} tie.`:`${rank.map(i=>T[i].total).join(' to ')}`;
+  const sub=w===null?`${tiedNames.join(' and ')} are level. Settle it with a tiebreaker or play more rounds.`:tied?`Won the tiebreaker on ${numName(S.tbTarget)} after a ${a.total}–${a.total} tie.`:act.length>1?`${act.map(i=>T[i].total).join(' to ')}`:`Last ${PP()>1?'team':'player'} standing after the others left.`;
   const row=(l,f)=>`<tr><td>${l}</td>${T.map(t=>`<td>${f(t)}</td>`).join('')}</tr>`;
   const ps=playerStats();const mvp=ps[0]&&ps[0].darts?ps[0]:null;
   return`<div class="overlay"><div class="result wide">
     <div><div style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600">Final after ${S.rounds} round${S.rounds===1?'':'s'}${S.mode==='time'?` · ${S.timeLimit} min game`:S.mode==='claim'?' · all turf claimed':''}</div>
     <h2 class="winner" style="color:${w===null?'var(--chalk)':`var(--t${w})`}">${head}</h2><div style="color:var(--muted)">${sub}</div></div>
-    <div style="overflow-x:auto"><table><thead><tr><th></th>${S.teams.map((t,i)=>`<th style="color:var(--t${i})">${esc(t.name)}<div style="font-family:var(--font-body);font-size:11.5px;font-weight:500;color:var(--muted);letter-spacing:0;text-transform:none;margin-top:2px">${T[i].held} held · ${T[i].locks} locked</div></th>`).join('')}</tr></thead>
+    <div style="overflow-x:auto"><table><thead><tr><th></th>${S.teams.map((t,i)=>`<th style="color:var(--t${i})">${esc(t.name)}${tOut(i)?'<span class="lefttag">LEFT</span>':''}<div style="font-family:var(--font-body);font-size:11.5px;font-weight:500;color:var(--muted);letter-spacing:0;text-transform:none;margin-top:2px">${T[i].held} held · ${T[i].locks} locked</div></th>`).join('')}</tr></thead>
     <tbody>${row('Held numbers <small style="opacity:.7">1 pt each</small>',t=>t.heldPts)}${row('Locked numbers <small style="opacity:.7">2 pts each</small>',t=>t.lockPts?'+'+t.lockPts:'0')}${row('Bull <small style="opacity:.7">counts double</small>',t=>t.bull?'+'+t.bull:'0')}${row('Chain bonus',t=>t.chain?'+'+t.chain:'0')}${row('Off the board',t=>t.pen?'−'+t.pen:'0')}</tbody>
     <tfoot><tr><td>Total <small style="font-family:var(--font-body);font-size:12px;color:var(--muted)">sum of the rows above</small></td>${T.map(t=>`<td>${t.total}</td>`).join('')}</tr></tfoot></table></div>
     ${timeHTML()}
@@ -1134,11 +1185,11 @@ function heistSettle(){const p=cP(),took=C.turnLog.reduce((a,d)=>a+(d.delta>0?d.
   if(!took&&p.cash>0){const drop=Math.max(5,Math.round(p.cash*0.1/5)*5);st.drop=Math.min(drop,p.cash);p.cash-=st.drop;p.dropped+=st.drop;C.pot+=st.drop;
     C.feed.unshift({pi:C.turn,who:p.name,label:'DROP',text:`came up empty and dropped $${st.drop} back in the pot`,delta:-st.drop,r:C.round})}
   C.settle=st;
-  if(C.turn===C.players.length-1&&C.round>=C.rounds){C.pending=false;C.phase='over';C.endedAt=Date.now();
-    const mx=Math.max(...C.players.map(q=>q.cash));const top=C.players.map((q,i)=>i).filter(i=>C.players[i].cash===mx);C.winner=top.length===1?top[0]:null;C.tied=top}}
+  if(C.turn===cLastIdx()&&C.round>=C.rounds){C.pending=false;C.phase='over';C.endedAt=Date.now();
+    const top=cTop(i=>C.players[i].cash);C.winner=top.length===1?top[0]:null;C.tied=top}}
 /* ---------- rounds-based finish (Land Grab) ---------- */
-function grabSettle(){if(C.turn===C.players.length-1&&C.round>=C.rounds){C.pending=false;C.phase='over';C.endedAt=Date.now();
-  const sc=C.players.map((_,i)=>grabScore(i).total),mx=Math.max(...sc),top=sc.map((v,i)=>i).filter(i=>sc[i]===mx);C.winner=top.length===1?top[0]:null;C.tied=top}}
+function grabSettle(){if(C.turn===cLastIdx()&&C.round>=C.rounds){C.pending=false;C.phase='over';C.endedAt=Date.now();
+  const top=cTop(i=>grabScore(i).total);C.winner=top.length===1?top[0]:null;C.tied=top}}
 /* ---------- Sniper (solo accuracy) ---------- */
 const SN_PER=5;
 const SN_RANKS=['Rookie','Plinker','Marksman','Sharpshooter','Bull Hunter','Sniper','Legend'];
@@ -1162,7 +1213,7 @@ function snOver(){C.phase='over';C.endedAt=Date.now();const best=snBestGet();C.n
   C.players.forEach((q,i)=>{const k=q.name.toLowerCase(),prev=best[k];if(!prev||q.score>prev.score){best[k]={score:q.score,level:snMulti()?C.snLevel:q.level,at:Date.now()};if(!isDefName(q.name)||!snMulti())C.newBests.push(i)}});
   try{localStorage.setItem('darts.sniper.best',JSON.stringify(best))}catch(e){}
   if(!snMulti()){C.winner=0;C.newBest=C.newBests.includes(0);return}
-  const mx=Math.max(...C.players.map(q=>q.score)),top=C.players.map((q,i)=>i).filter(i=>C.players[i].score===mx);C.winner=top.length===1?top[0]:null;C.tied=top}
+  const top=cTop(i=>C.players[i].score);C.winner=top.length===1?top[0]:null;C.tied=top}
 function snMult(st){return st>=6?3:st>=3?2:1}
 function snBestGet(){try{return JSON.parse(localStorage.getItem('darts.sniper.best')||'{}')||{}}catch(e){return{}}}
 function snToast(big,quip,i){let el=$('#offtoast');if(el)el.remove();el=document.createElement('div');el.id='offtoast';el.className='offtoast bonus';el.setAttribute('role','status');el.style.setProperty('--tc',`var(--t${i})`);
@@ -1376,6 +1427,42 @@ function cNew(){
   chist=[];cview='game';csave();renderClassic();
 }
 function cSnap(){chist.push(JSON.stringify(C))}
+function cLastIdx(){for(let i=C.players.length-1;i>=0;i--)if(!C.players[i].left)return i;return C.players.length-1}
+const cAct=()=>C.players.map((_,i)=>i).filter(i=>!C.players[i].left);
+function cTop(f){const ix=cAct();if(!ix.length)return[];const mx=Math.max(...ix.map(f));return ix.filter(i=>f(i)===mx)}
+function cEnd(w){C.pending=false;C.phase='over';C.endedAt=Date.now();C.winner=w;C.tied=w==null?[]:[w]}
+function cEndByScore(){const g=C.game;const f=g==='heist'?i=>C.players[i].cash:g==='grab'?i=>grabScore(i).total:i=>C.players[i].score;const top=cTop(f);
+  C.pending=false;C.phase='over';C.endedAt=Date.now();C.winner=top.length===1?top[0]:null;C.tied=top}
+const cRoundLimit=()=>C.game==='heist'||C.game==='grab'||C.game==='bounty'?C.rounds:null;
+/* hand the turn on from a player who just left, without scoring what's left of their turn */
+function cPass(prev){const g=C.game;C.pending=false;C.darts=[];C.turnLog=[];C.settle=null;C.bonus=0;C.choice=null;C.alloc=null;C.bDarts=[];
+  const nx=cNextIdx(prev);
+  if(nx<=prev){const lim=cRoundLimit();if(lim&&C.round>=lim){cEndByScore();return}
+    if(g==='baseball'&&C.round>=C.opts.bbInn){bbCheckEnd();if(C.phase==='over')return}
+    C.round++;if(g==='bounty')bSetWanted();if(g==='heist')heistRound()}
+  C.turn=nx;if(g==='x01')cP().turnStart=cP().rem}
+function cDrop(i){if(!C||C.phase!=='play')return;cSnap();const p=C.players[i],g=C.game,cur=C.turn===i;
+  p.left=true;p.out=true;if(C.king===i)C.king=null;if(C.wanted===i)C.wanted=null;
+  C.feed.unshift({pi:i,who:p.name,label:'LEFT',text:'left the game',delta:null,r:C.round});
+  const alive=C.players.map((_,j)=>j).filter(j=>!C.players[j].out);
+  const cw=g==='cricket'?alive.find(j=>{const q=C.players[j];return CRICK.every(k=>q.marks[k]>=3)&&(!C.opts.cpts||alive.every(x=>C.players[x].pts<=q.pts))}):undefined;
+  if(!alive.length)cEnd(null);
+  else if(alive.length===1&&(GAMES[g].min>=2||C.extra))cEnd(alive[0]);
+  else if(cw!=null)cEnd(cw);
+  else if(g==='bingo'&&bingoCats()){C.cats=true;cEnd(null)}
+  else if(cur){if(g==='sniper'&&snMulti()){C.choice=null;snAfter()}else cPass(i)}
+  ui.cdrop=null;csave();renderClassic()}
+function cDropHTML(){const d=ui.cdrop;if(!d||!C||C.phase!=='play')return'';
+  if(d.i!=null){const p=C.players[d.i];const solo=cAct().length-1===1&&GAMES[C.game].min>=2;
+    return`<div class="overlay" style="z-index:40"><div class="result" role="dialog" aria-label="Drop ${esc(p.name)}" style="max-width:560px">
+      <h2 class="winner" style="font-size:36px;color:var(--t${d.i})">Drop ${esc(p.name)}?</h2>
+      <div style="color:var(--muted)">${solo?`That leaves one player, so the game ends and ${esc(C.players[cAct().find(j=>j!==d.i&&!C.players[j].out)??cAct().find(j=>j!==d.i)].name)} wins.`:`${esc(p.name)} is out for the rest of this game${C.turn===d.i?' and the turn passes to the next player':''}.`} Tap Undo if it was a mistake.</div>
+      <div class="actions"><button type="button" class="btn primary big" data-act="c-dropyes">Drop ${esc(p.name)}</button><button type="button" class="btn big" data-act="c-droplist">Keep ${esc(p.name)}</button></div></div></div>`}
+  const rows=C.players.map((p,i)=>p.left?'':`<div class="droprow" style="--tc:var(--t${i})"><span class="dn">${esc(p.name)}${p.out?' <span class="ds">already out</span>':''}</span>${p.out?'':`<button type="button" class="btn" data-act="c-dropask" data-i="${i}">Drop</button>`}</div>`).join('');
+  return`<div class="overlay" style="z-index:40"><div class="result" role="dialog" aria-label="Drop a player" style="max-width:560px">
+    <h2 class="winner" style="font-size:36px">Drop a player</h2><div style="color:var(--muted)">Someone has to leave? Take them out and the game keeps going without them.</div>
+    <div class="droplist">${rows}</div>
+    <button type="button" class="btn big" data-act="c-dropclose">Done</button></div></div>`}
 function cNextIdx(from){const N=C.players.length;for(let k=1;k<=N;k++){const j=(from+k)%N;if(!C.players[j].out)return j}return from}
 function cAlive(){return C.players.filter(p=>!p.out)}
 
@@ -1400,7 +1487,7 @@ function cThrow(n,m){buzz(n);
   else if(g==='cricket'){
     if(CRICK.includes(n)){
       const before=p.marks[n],use=Math.min(m,3-before),extra=m-use;p.marks[n]+=use;
-      const val=n===25?25:n,openElsewhere=C.players.some((q,j)=>j!==C.turn&&q.marks[n]<3);
+      const val=n===25?25:n,openElsewhere=C.players.some((q,j)=>j!==C.turn&&!q.left&&q.marks[n]<3);
       let got=0;if(extra&&o.cpts&&openElsewhere){got=extra*val;p.pts+=got}
       const nm=numName(n);
       if(use&&p.marks[n]===3&&before<3)text=`closed ${nm}`+(got?`, +${got}`:'');
@@ -1409,7 +1496,7 @@ function cThrow(n,m){buzz(n);
       if(use&&p.marks[n]===3&&before<3&&got)text=`closed ${nm} and scored ${got}`;
       delta=got||null;p.mpr+=use+(got?extra:0);
       const allClosed=CRICK.every(k=>p.marks[k]>=3);
-      if(allClosed&&(!o.cpts||C.players.every((q,j)=>j===C.turn||p.pts>=q.pts))){win=true;text+=' · closed everything!'}
+      if(allClosed&&(!o.cpts||C.players.every((q,j)=>j===C.turn||q.left||p.pts>=q.pts))){win=true;text+=' · closed everything!'}
     }else text=n>0?`${numName(n)} doesn't count`:'missed';
   }
   else if(g==='atw'){
@@ -1459,7 +1546,7 @@ function cThrow(n,m){buzz(n);
     if(cAlive().length<=1)win=true}
   if(g==='heist'){
     if(n===C.potN){if(!C.pot)text='the pot is empty';else{const take=m===3?C.pot:Math.min(C.pot,m===2?25:10);C.pot-=take;p.cash+=take;p.grabs++;delta=take;text=m===3?`cleaned out the pot: $${take}!`:`grabbed $${take}`}}
-    else if(n===25&&m===2){let li=-1,mx=-1;C.players.forEach((q,i)=>{if(i!==C.turn&&q.cash>mx){mx=q.cash;li=i}});
+    else if(n===25&&m===2){let li=-1,mx=-1;C.players.forEach((q,i)=>{if(i!==C.turn&&!q.left&&q.cash>mx){mx=q.cash;li=i}});
       if(li>=0&&mx>0){const take=Math.min(25,mx);C.players[li].cash-=take;p.cash+=take;p.vaults++;delta=take;text=`cracked the vault: $${take} from ${C.players[li].name}`}else text='cracked the vault, but it\'s empty'}
     else text=n>0?`the score is on ${C.potN}`:'missed'}
   if(g==='king'){const T=C.throne;
@@ -1503,7 +1590,7 @@ const bStealable=k=>typeof k==='number'||k==='BULL';
 function bStealHit(k,n,m){return C.opts.bsteal&&((typeof k==='number'&&n===k&&m===3)||(k==='BULL'&&n===25&&m===2))}
 function bingoAlive(pi){const lines=C.opts.bdiag===false?BINGO_LINES.slice(0,10):BINGO_LINES;
   return lines.some(l=>l.every(i=>{const c=C.card[i];return c.owner==null||c.owner===pi||(C.opts.bsteal&&bStealable(c.k))}))}
-function bingoCats(){return !C.players.some((_,pi)=>bingoAlive(pi))}
+function bingoCats(){return !C.players.some((q,pi)=>!q.left&&bingoAlive(pi))}
 function bingoOpts(n,m){const out=[];C.card.forEach((cell,i)=>{
     if(cell.owner!=null){if(cell.owner!==C.turn&&bStealHit(cell.k,n,m))out.push({i,k:cell.k,gain:0,steal:true,from:cell.owner,after:3});return}
     const gn=bingoGain(cell.k,n,m);if(!gn)return;
@@ -1591,10 +1678,11 @@ function bSettle(){const p=cP(),t=C.targets[C.round-1],val=t===25?25:t;
   if(tops&&w!=null&&w!==C.turn){let tot=0;for(let k=0;k<tops;k++){const take=Math.min(BSTEAL,C.players[w].score);C.players[w].score-=take;p.score+=take;tot+=take}
     if(tot){p.steals++;st.stole=tot;st.from=w;C.feed.unshift({pi:C.turn,who:p.name,label:'ROB',text:`collected the bounty on ${C.players[w].name}`,delta:tot,r:C.round})}}
   C.settle=st;
-  if(C.turn===C.players.length-1&&C.round>=C.rounds){C.pending=false;C.phase='over';C.endedAt=Date.now();
-    const mx=Math.max(...C.players.map(q=>q.score));const top=C.players.map((q,i)=>i).filter(i=>C.players[i].score===mx);C.winner=top.length===1?top[0]:null;C.tied=top}}
+  if(C.turn===cLastIdx()&&C.round>=C.rounds){C.pending=false;C.phase='over';C.endedAt=Date.now();
+    const top=cTop(i=>C.players[i].score);C.winner=top.length===1?top[0]:null;C.tied=top}}
 function bbSettle(){const p=cP();p.inn[C.round-1]=p.inn[C.round-1]||0;
-  if(cNextIdx(C.turn)>C.turn||C.round<C.opts.bbInn)return;
+  if(cNextIdx(C.turn)>C.turn||C.round<C.opts.bbInn)return;bbCheckEnd()}
+function bbCheckEnd(){if(C.bbChecked===C.round)return;C.bbChecked=C.round;
   const alive=C.players.map((q,i)=>i).filter(i=>!C.players[i].out);const mx=Math.max(...alive.map(i=>C.players[i].runs));const top=alive.filter(i=>C.players[i].runs===mx);
   if(top.length===1){C.pending=false;C.phase='over';C.winner=top[0];C.endedAt=Date.now();return}
   alive.forEach(i=>{if(!top.includes(i))C.players[i].out=true});C.extra=true;
@@ -1606,9 +1694,9 @@ function koSettle(){const p=cP(),tot=C.turnLog.reduce((a,d)=>a+(d.delta||0),0),t
     C.feed.unshift({pi:C.turn,who:p.name,label:p.out?'OUT':'STRIKE',text:p.out?`needed ${koNeed(t)}, knocked out!`:`needed ${koNeed(t)}, ${p.lives} ${p.lives===1?'life':'lives'} left`,delta:null,r:C.round})}
   C.settle=st;
   if(C.players.filter(q=>!q.out).length<=1){C.pending=false;C.phase='over';C.endedAt=Date.now();C.winner=C.players.findIndex(q=>!q.out)}}
-function bSetWanted(){const mx=Math.max(...C.players.map(p=>p.score));const lead=C.players.map((p,i)=>i).filter(i=>C.players[i].score===mx);C.wanted=(mx>0&&lead.length===1)?lead[0]:null}
+function bSetWanted(){const lead=cTop(i=>C.players[i].score);const mx=lead.length?C.players[lead[0]].score:0;C.wanted=(mx>0&&lead.length===1)?lead[0]:null}
 function cNext(){cSnap();const prev=C.turn;const p=cP();if(C.game==='x01'){p.best=Math.max(p.best||0,p.turnStart-p.rem);p.bust=false}
-  C.pending=false;C.darts=[];C.turnLog=[];C.settle=null;C.bonus=0;C.turn=cNextIdx(prev);if(C.turn<=prev){C.round++;if(C.game==='bounty')bSetWanted();if(C.game==='heist')heistRound()}
+  C.pending=false;C.darts=[];C.turnLog=[];C.settle=null;C.bonus=0;const nxi=cNextIdx(prev);if(nxi<=prev){const lim=cRoundLimit();if(lim&&C.round>=lim){cEndByScore();csave();renderClassic();return}if(C.game==='baseball'&&C.round>=C.opts.bbInn){bbCheckEnd();if(C.phase==='over'){csave();renderClassic();return}}}C.turn=nxi;if(C.turn<=prev){C.round++;if(C.game==='bounty')bSetWanted();if(C.game==='heist')heistRound()}
   if(C.game==='x01')cP().turnStart=cP().rem;csave();renderClassic()}
 function cUndo(){if(!chist.length)return;C=JSON.parse(chist.pop());csave();renderClassic()}
 function cBonus(name,i){let el=$('#offtoast');if(el)el.remove();el=document.createElement('div');el.id='offtoast';el.className='offtoast bonus';el.setAttribute('role','status');el.style.setProperty('--tc',`var(--t${i})`);
@@ -1631,7 +1719,8 @@ function cShell(){const G=GAMES[C.game];return`
   <header class="top">
     <div class="titleblock"><h1 class="brand">${gTitle(C.game==='bingo'&&C.opts.bsteal?'pirate':C.game)}</h1><div class="round" id="cround"></div><div class="timer" id="ctimer"></div></div>
     <div class="spacer"></div>
-    <button class="btn" data-act="c-undo" id="cundo">↶ Undo</button>
+    <button class="btn" data-act="c-undo" id="cundo" aria-label="Undo">↶<span class="wd"> Undo</span></button>
+    <button class="btn" data-act="c-drop" id="cdropbtn">Players</button>
     <button class="btn" data-act="g-menu">All games</button>
     <button class="btn" data-act="c-newask">New game</button>
   </header>
@@ -1679,8 +1768,9 @@ function cFill(){
   const over=C.phase==='over',p=cP(),g=C.game;
   $('#cround').innerHTML=g==='sniper'?(snMulti()?`Level <b>${C.snLevel}</b> · round ${C.round}`:`Level <b>${C.players[0].level}</b> · shot ${C.round}`):(g==='grab'||g==='heist')?`Round <b>${Math.min(C.round,C.rounds)}</b> of ${C.rounds}`:g==='king'?`Round <b>${C.round}</b> · first to ${C.opts.kTarget}`:g==='baseball'?(C.round>C.opts.bbInn?`Extra inning <b>${C.round}</b>`:`Inning <b>${C.round}</b> of ${C.opts.bbInn}`):g==='bounty'?`Round <b>${Math.min(C.round,C.rounds)}</b> of ${C.rounds}${C.targets[Math.min(C.round,C.rounds)-1]===25?' · High Noon':''}`:`Round <b>${C.round}</b>`;
   $('#cundo').disabled=!chist.length;
+  {const db=$('#cdropbtn');if(db)db.hidden=over||C.players.length<2}
   $('#ctimer').innerHTML=`Game <b>${fmtDur((C.endedAt||Date.now())-C.startedAt)}</b>`;
-  $('#cconfirm').innerHTML=ui.cconfirm?`<div class="confirm"><span>Start over with new players? This game will be cleared.</span><button class="btn" data-act="c-keep">Keep playing</button><button class="btn primary" data-act="c-setup">New game</button></div>`:'';
+  $('#cconfirm').innerHTML=(ui.cconfirm?`<div class="confirm"><span>Start over with new players? This game will be cleared.</span><button class="btn" data-act="c-keep">Keep playing</button><button class="btn primary" data-act="c-setup">New game</button></div>`:'')+cDropHTML();
   $('#cscore').innerHTML=cScoreHTML();$('#mini').innerHTML=cMiniHTML();
   const fd=$('#cfeed'),atTop=fd.scrollTop<8;
   let out='',lastR=null;for(const f of C.feed){if(f.r!==lastR){out+=`<li class="sep">Round ${f.r}</li>`;lastR=f.r}
@@ -1723,16 +1813,20 @@ function cRecapHTML(){const p=cP(),g=C.game,ni=cNextIdx(C.turn),nx=C.players[ni]
     <div class="turngain ${(g==='x01'&&p.bust)||(g==='bounty'&&C.settle&&C.settle.bust)||(g==='knockout'&&C.settle&&C.settle.lost)||(g==='heist'&&C.settle&&C.settle.drop)||(g==='siege'&&p.out)?'neg':'pos'}"><div class="v">${big}</div><div class="l">${esc(lbl)}</div></div></div>
     <ul class="recaplist">${C.turnLog.map(d=>`<li class="${/closed|KILLER|out!|checked|took|stole|bounty shot/.test(d.text)?'hot':''}"><span class="lbl">${d.label}</span><span class="txt">${esc(d.text)}</span><span class="dd"></span></li>`).join('')}</ul>
     <div class="nextrow"><div><div class="eyebrow">Up next</div><div class="who" style="color:var(--t${ni})">${esc(nx.name)}</div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn big" data-act="c-undo">↶ Undo last dart</button><button class="btn primary big" data-act="c-next">Start ${esc(nx.name)}'s turn</button></div></div></div>`}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn big" data-act="c-undo">↶ Undo last dart</button>${C.players.length>1?'<button class="btn big" data-act="c-drop">Drop a player</button>':''}<button class="btn primary big" data-act="c-next">Start ${esc(nx.name)}'s turn</button></div></div></div>`}
 
 function cMiniHTML(){const g=C.game,over=C.phase==='over';
   const val=p=>g==='x01'?p.rem:g==='cricket'?p.pts:g==='atw'?(p.ti>=atwTargets().length?'✓':numName(atwTargets()[p.ti])):g==='killer'||g==='knockout'?(p.out?'out':'♥'+p.lives):g==='bingo'?p.claims+'□':g==='baseball'?p.runs+'R':g==='sniper'?p.score+' pts':g==='grab'?grabScore(C.players.indexOf(p)).total:g==='siege'?(p.out?'out':p.hp+'hp'):g==='heist'?'$'+p.cash:g==='king'?(C.king===C.players.indexOf(p)?'♛':'')+p.pts:'$'+p.score;
-  return C.players.map((p,i)=>`<span class="mchip${!over&&C.turn===i?' on':''}" style="--tc:var(--t${i})">${esc(p.name)} <b>${val(p)}</b></span>`).join('')}
+  return C.players.map((p,i)=>p.left?'':`<span class="mchip${!over&&C.turn===i?' on':''}" style="--tc:var(--t${i})">${esc(p.name)} <b>${val(p)}</b></span>`).join('')}
 function cScoreHTML(){const g=C.game,over=C.phase==='over';
   const row=(i,rank,mid,right,extra='')=>{const p=C.players[i],act=!over&&C.turn===i;
+    if(p.left)return`<div class="team leftp" style="--tc:var(--t${i})"><div class="rank">–</div><div class="mid"><div class="name">${esc(p.name)}<span class="lefttag">LEFT</span></div><div class="stats">Left the game</div></div><div class="right"></div></div>`;
     return`<div class="team${act?' active':''}${rank===1?' first':''}${p.out?' done':''}" style="--tc:var(--t${i})"><div class="rank">${rank}</div><div class="mid"><div class="name">${esc(p.name)}</div>${mid}</div><div class="right">${right}</div>${extra}</div>`};
-  const idx=C.players.map((_,i)=>i);
-  if(g==='x01'){idx.sort((a,b)=>C.players[a].rem-C.players[b].rem);const best=Math.min(...C.players.map(q=>q.rem));const multi=C.players.length>1;
+  const idx=C.players.map((_,i)=>i).filter(i=>!C.players[i].left),gone=C.players.map((_,i)=>i).filter(i=>C.players[i].left);
+  const html=cScoreBody(g,over,row,idx);if(!gone.length||!html.includes('<div class="teams">'))return html;
+  const at=html.lastIndexOf('</div>');return html.slice(0,at)+gone.map(i=>row(i,'–','','')).join('')+html.slice(at)}
+function cScoreBody(g,over,row,idx){
+  if(g==='x01'){idx.sort((a,b)=>C.players[a].rem-C.players[b].rem);const best=Math.min(...idx.map(i=>C.players[i].rem));const multi=idx.length>1;
     return`<div class="teams">${idx.map((i,k)=>{const p=C.players[i];const avg=p.darts?(p.scored/p.darts*3).toFixed(1):'–';
       const co=p.rem<=170?checkout(p.rem,3,C.opts.dout):null;const gap=p.rem-best;
       return row(i,idx.findIndex(j=>C.players[j].rem===p.rem)+1,`<div class="stats">3-dart avg ${avg}${p.best?` · best ${p.best}`:''}${!p.opened?' · needs a double':''}</div>${co?`<div class="coRow"><small>OUT</small>${co.join(' ')}</div>`:''}`,`<div class="score">${p.rem}</div><div class="gap">left</div>${multi?`<div class="behind${gap===0?' lead':''}">${gap===0?'Leader':gap+' behind'}</div>`:''}`)}).join('')}</div>`}
@@ -1779,17 +1873,17 @@ function cScoreHTML(){const g=C.game,over=C.phase==='over';
     <div style="font-size:13.5px;color:var(--muted);text-align:center">${b?`Your best: <b style="color:var(--chalk)">${b.score}</b> · level ${b.level}`:'No best score yet on this device'}</div>`}
   if(g==='baseball'){const N=Math.max(C.opts.bbInn,C.round),cols=[...Array(N).keys()];const lead=Math.max(...C.players.map(p=>p.runs));
     return`<div class="card" style="padding:10px 8px;overflow-x:auto"><table class="ctable"><thead><tr><th></th>${cols.map(k=>`<th class="${k+1===C.round&&!over?'cur':''}" style="${k+1===C.round&&!over?'color:var(--chalk)':''}">${bbT(k+1)===25?'B':k+1}</th>`).join('')}<th>R</th></tr></thead>
-      <tbody>${C.players.map((p,i)=>`<tr class="${!over&&C.turn===i?'act':''}" style="--tc:var(--t${i});${p.out&&!over?'opacity:.45':''}"><td class="pn">${esc(p.name)}</td>${cols.map(k=>`<td style="color:var(--tc)">${p.inn[k]!=null?p.inn[k]:''}</td>`).join('')}<td class="pts${p.runs===lead&&lead>0?' lead':''}">${p.runs}</td></tr>`).join('')}</tbody></table></div>`}
+      <tbody>${C.players.map((p,i)=>`<tr class="${!over&&C.turn===i?'act':''}" style="--tc:var(--t${i});${p.left?'opacity:.35':p.out&&!over?'opacity:.45':''}"><td class="pn">${esc(p.name)}${p.left?'<span class="lefttag">LEFT</span>':''}</td>${cols.map(k=>`<td style="color:var(--tc)">${p.inn[k]!=null?p.inn[k]:''}</td>`).join('')}<td class="pts${p.runs===lead&&lead>0?' lead':''}">${p.runs}</td></tr>`).join('')}</tbody></table></div>`}
   if(g==='knockout'){const t=C.koTarget;idx.sort((a,b)=>(C.players[a].out-C.players[b].out)||(C.players[b].lives-C.players[a].lives));
     return`<div class="bposter"><span class="r">Round ${C.round}</span><div class="w">Score to beat</div><div class="tgt">${t==null?'–':t}</div><div class="pay">${t==null?'The first throw sets it':`set by <b style="color:var(--t${C.koBy})">${esc(C.players[C.koBy].name)}</b> · ${C.opts.koTie==='strike'?'beat it':'match or beat it'}`}</div></div>
     <div class="teams">${idx.map(i=>{const p=C.players[i];const hearts='♥'.repeat(p.lives)+'<span style="opacity:.25">'+'♥'.repeat(Math.max(0,C.opts.koLives-p.lives))+'</span>';
       return row(i,p.out?'–':idx.filter(j=>!C.players[j].out).indexOf(i)+1,`<div class="stats"><span class="hearts" style="color:var(--tc)">${hearts}</span>${p.out?' · out':''}${p.best?` · best ${p.best}`:''}</div>`,`<div class="score">${p.last==null?'–':p.last}</div><div class="gap">last turn</div>`)}).join('')}</div>`}
   if(g==='cricket'){
     const cell=k=>k>=3?'<span class="cmk c3">✕</span>':k===2?'<span class="cmk">✕</span>':k===1?'<span class="cmk">╱</span>':'';
-    const dead=n=>C.players.every(p=>p.marks[n]>=3);
+    const dead=n=>C.players.every(p=>p.left||p.marks[n]>=3);
     const lead=Math.max(...C.players.map(p=>p.pts));
     return`<div class="card" style="padding:10px 8px;overflow-x:auto"><table class="ctable"><thead><tr><th></th>${CRICK.map(n=>`<th class="${dead(n)?'dead':''}">${n===25?'B':n}</th>`).join('')}${C.opts.cpts?'<th>Pts</th>':''}</tr></thead>
-      <tbody>${C.players.map((p,i)=>`<tr class="${!over&&C.turn===i?'act':''}" style="--tc:var(--t${i})"><td class="pn">${esc(p.name)}</td>${CRICK.map(n=>`<td class="${dead(n)?'dead':''}" style="color:var(--tc)">${cell(p.marks[n])}</td>`).join('')}${C.opts.cpts?`<td class="pts${p.pts===lead&&lead>0?' lead':''}">${p.pts}</td>`:''}</tr>`).join('')}</tbody></table></div>`}
+      <tbody>${C.players.map((p,i)=>`<tr class="${!over&&C.turn===i?'act':''}" style="--tc:var(--t${i});${p.left?'opacity:.35':''}"><td class="pn">${esc(p.name)}${p.left?'<span class="lefttag">LEFT</span>':''}</td>${CRICK.map(n=>`<td class="${dead(n)?'dead':''}" style="color:var(--tc)">${cell(p.marks[n])}</td>`).join('')}${C.opts.cpts?`<td class="pts${p.pts===lead&&lead>0?' lead':''}">${p.pts}</td>`:''}</tr>`).join('')}</tbody></table></div>`}
   return''}
 
 function cPaint(){const svg=$('#board');if(!svg)return;const g=C.game,p=cP(),over=C.phase==='over',o=C.opts;oppMarks(null);
@@ -1806,7 +1900,7 @@ function cPaint(){const svg=$('#board');if(!svg)return;const g=C.game,p=cP(),ove
   if(g==='cricket'){
     for(const n of all){if(!CRICK.includes(n)){dim(n);continue}
       const k=p.marks[n],mg=$('#mk-'+n);if(mg){[1,2,3].forEach(j=>mg.querySelectorAll('.X'+j).forEach(e=>e.style.opacity=k>=j?1:0));mg.querySelectorAll('.c').forEach(e=>e.style.stroke=`var(--t${C.turn})`)}
-      if(C.players.every(q=>q.marks[n]>=3)){const o=$('#ov-'+n);o.style.fill='#000';o.setAttribute('fill-opacity',.55)}
+      if(C.players.every(q=>q.left||q.marks[n]>=3)){const o=$('#ov-'+n);o.style.fill='#000';o.setAttribute('fill-opacity',.55)}
       else badge(n,`var(--t${C.turn})`,k>=3)}
     const om={};for(const n of CRICK){om[n]=C.players.map((q,j)=>({j,v:q.marks[n]})).filter(x=>x.j!==C.turn&&x.v>0&&!C.players.every(q=>q.marks[n]>=3))}if(!over)oppMarks(om)}
   if(g==='atw'){const T=atwTargets(),t=T[Math.min(p.ti,T.length-1)];
@@ -1848,7 +1942,7 @@ function oppMarks(map){const svg=$('#board');if(!svg)return;let gEl=svg.querySel
       out+=`<g transform="translate(${px} ${py}) scale(${sc})" stroke="${col}" stroke-width="5" stroke-linecap="round" fill="none"><g stroke="#000" stroke-width="9" opacity=".55"><path d="M-8 8L8 -8"/>${x.v>=2?'<path d="M-8 -8L8 8"/>':''}${x.v>=3?'<circle r="14"/>':''}</g><path d="M-8 8L8 -8"/>${x.v>=2?'<path d="M-8 -8L8 8"/>':''}${x.v>=3?'<circle r="14"/>':''}</g>`})}
   gEl.innerHTML=out}
 function cResultHTML(){const g=C.game,w=C.winner,W=w==null?null:C.players[w];
-  const rows=C.players.map((p,i)=>({p,i})).sort(g==='bounty'||g==='sniper'?(a,b)=>b.p.score-a.p.score:g==='baseball'?(a,b)=>b.p.runs-a.p.runs:g==='heist'?(a,b)=>b.p.cash-a.p.cash:g==='king'?(a,b)=>b.p.pts-a.p.pts:g==='grab'?(a,b)=>grabScore(b.i).total-grabScore(a.i).total:(a,b)=>a.i===w?-1:b.i===w?1:0);
+  const rows=C.players.map((p,i)=>({p,i})).sort(g==='bounty'||g==='sniper'?(a,b)=>b.p.score-a.p.score:g==='baseball'?(a,b)=>b.p.runs-a.p.runs:g==='heist'?(a,b)=>b.p.cash-a.p.cash:g==='king'?(a,b)=>b.p.pts-a.p.pts:g==='grab'?(a,b)=>grabScore(b.i).total-grabScore(a.i).total:(a,b)=>a.i===w?-1:b.i===w?1:0).sort((a,b)=>(!!a.p.left)-(!!b.p.left));
   const head={x01:['Left','Darts','3-dart avg','Best turn'],cricket:['Points','Closed','Darts','Marks/round'],atw:['Reached','Darts'],killer:['Lives','KOs','Darts'],bounty:['Cash','Marks','Triples','Robberies','Busts'],bingo:['Squares','Best line','Darts'],baseball:['Runs','Best inning','Darts'],sniper:['Score','Level','Shots hit','Accuracy','Best streak'],grab:['Points','Rings','Sealed','Steals'],siege:['Castle','Damage dealt','KOs','Darts'],heist:['Cash','Grabs','Vaults','Dropped'],king:['Points','Crowns','Darts'],knockout:['Lives','Best turn','Lives lost']}[g];
   const cells=p=>({x01:()=>[p.rem,p.darts,p.darts?(p.scored/p.darts*3).toFixed(1):'–',p.best||0],
     cricket:()=>[p.pts,CRICK.filter(k=>p.marks[k]>=3).length+' of 7',p.darts,p.darts?(p.mpr/p.darts*3).toFixed(2):'–'],
@@ -1862,7 +1956,7 @@ function cResultHTML(){const g=C.game,w=C.winner,W=w==null?null:C.players[w];
     <div><div style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600">${esc(GAMES[g].name)} · ${C.round} round${C.round>1?'s':''} · ${fmtDur(C.endedAt-C.startedAt)}</div>
     ${g==='sniper'&&!snMulti()?`<h2 class="winner" style="color:var(--t0)">${C.players[0].score} points</h2><div style="color:var(--muted)">${C.newBest?`<b style="color:var(--chalk)">New personal best!</b>${C.snPrev?` Beat ${C.snPrev}.`:''}`:`Best is ${snBestGet()[C.players[0].name.toLowerCase()].score}.`} Reached level ${C.players[0].level}: ${esc(snRank(C.players[0].level))}.</div>`:g==='bingo'&&C.cats?`<h2 class="winner">Cat's game</h2><div style="color:var(--muted)">Every row is blocked, so nobody can make a line. ${(()=>{const mx=Math.max(...C.players.map(q=>q.claims));const top=C.players.filter(q=>q.claims===mx);return mx?`Most squares: ${top.map(q=>esc(q.name)).join(' & ')} (${mx}).`:''})()}</div>`:W?`<h2 class="winner" style="color:var(--t${w})">${esc(W.name)} wins</h2>${g==='bounty'?`<div style="color:var(--muted)">$${W.score} in the saddlebag</div>`:''}`:`<h2 class="winner">It's a tie</h2><div style="color:var(--muted)">${(C.tied||[]).map(i=>esc(C.players[i].name)).join(' & ')} are level. Shoot for the bull, closest takes it.</div>`}${g==='sniper'&&snMulti()&&C.newBests&&C.newBests.length?`<div style="color:var(--chalk)">New personal best: ${C.newBests.map(i=>esc(C.players[i].name)).join(', ')}</div>`:''}</div>
     <div style="overflow-x:auto"><table class="pstats"><thead><tr><th>Player</th>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead>
-    <tbody>${rows.map(({p,i})=>`<tr><td><span style="color:var(--t${i})">${esc(p.name)}</span>${i===w?' 🏆':''}${C.tied&&C.tied.length>1&&C.tied.includes(i)?' (tied)':''}</td>${cells(p).map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <tbody>${rows.map(({p,i})=>`<tr><td><span style="color:var(--t${i})">${esc(p.name)}</span>${p.left?'<span class="lefttag">LEFT</span>':''}${i===w?' 🏆':''}${C.tied&&C.tied.length>1&&C.tied.includes(i)?' (tied)':''}</td>${cells(p).map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="actions"><button class="btn primary big" data-act="c-rematch">Rematch</button><button class="btn big" data-act="c-setup">Change players</button><button class="btn big" data-act="g-menu">All games</button><button class="btn big" data-act="c-review">View board</button><button class="btn big" data-act="c-undo">↶ Undo last dart</button></div>
   </div></div>`}
 
@@ -1870,7 +1964,7 @@ function cResultHTML(){const g=C.game,w=C.winner,W=w==null?null:C.players[w];
 function bindClassic(){
   $('#app').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const a=b.dataset.act;
     if(a==='g-assist'){setAssist(!assistOn());render();return}
-    if(a==='g-menu'){appMode='menu';ui.cconfirm=false;csave();render();return}
+    if(a==='g-menu'){appMode='menu';ui.cconfirm=false;ui.cdrop=null;ui.drop=null;csave();render();return}
     if(a==='g-fog'){if(gameLocked('fog')){ui.locked={act:'fog'};render();return}startFog();return}
     if(a==='g-turf'){if(gameLocked('turf')){ui.locked={act:'turf'};render();return}startTurf();return}
     if(a==='g-classic'){const gk=b.dataset.game;if(gameLocked(gk)){ui.locked={act:'classic',game:gk};render();return}startClassicGame(gk);return}
@@ -1893,6 +1987,10 @@ function bindClassic(){
     if(a==='c-next')cNext();
     if(a==='c-undo'){ui.creview=false;cUndo()}
     if(a==='c-newask'){ui.cconfirm=true;cFill()}
+    if(a==='c-drop'||a==='c-droplist'){ui.cdrop={};cFill()}
+    if(a==='c-dropclose'){ui.cdrop=null;cFill()}
+    if(a==='c-dropask'){ui.cdrop={i:+b.dataset.i};cFill()}
+    if(a==='c-dropyes'&&ui.cdrop&&ui.cdrop.i!=null)cDrop(ui.cdrop.i);
     if(a==='c-keep'){ui.cconfirm=false;cFill()}
     if(a==='c-setup'){ui.cconfirm=false;ui.creview=false;C=null;chist=[];cview='setup';csave();renderClassic()}
     if(a==='c-rematch'){ui.creview=false;cdraft.game=C.game;cdraft.opts=JSON.parse(JSON.stringify(C.opts));cNew()}
@@ -1941,6 +2039,8 @@ document.addEventListener('keydown',e=>{
   if(ae&&(ae.tagName==='BUTTON'||ae.tagName==='SUMMARY'||ae.tagName==='A'))return; // let the focused control handle its own Enter
   // settings panel open: Enter saves
   if(ui.settings){const b=document.querySelector('[data-act="set-save"]');if(b){e.preventDefault();b.click()}return}
+  // drop-a-player panel open: Enter does nothing (no accidental drops or turn changes)
+  if(ui.drop||ui.cdrop)return;
   // unlock modal open: Enter submits the code
   if(ui.locked){const b=document.querySelector('[data-act="lock-unlock"]');if(b){e.preventDefault();b.click()}return}
   // setup screen: Enter moves to the next name box, then starts the game
