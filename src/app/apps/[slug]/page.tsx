@@ -61,13 +61,15 @@ export default async function AppDetailPage({
                 >
                   Download on the App Store
                 </a>
-              ) : app.requestDemoHref ? (
-                <Link
-                  href={app.requestDemoHref}
+              ) : app.learnMoreHref ? (
+                <a
+                  href={app.learnMoreHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="rounded-sm bg-accent px-6 py-3 text-sm font-semibold uppercase tracking-wide text-black transition-colors hover:bg-accent-dark"
                 >
-                  Request a Demo
-                </Link>
+                  View More Details
+                </a>
               ) : (
                 <span className="rounded-sm border-2 border-accent px-6 py-3 text-sm font-semibold uppercase tracking-wide text-accent">
                   Coming soon to the App Store

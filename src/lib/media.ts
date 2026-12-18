@@ -308,8 +308,8 @@ export type AppListing = {
   playStoreUrl?: string;
   /** Installable web version that runs in the browser. */
   webAppUrl?: string;
-  /** For software with no store listing yet: a link to get in touch instead. */
-  requestDemoHref?: string;
+  /** For software with no store listing: a link to its own site instead. */
+  learnMoreHref?: string;
 };
 
 export const apps: AppListing[] = [
@@ -375,6 +375,6 @@ export const apps: AppListing[] = [
       { src: "/apps/build-cortex/screenshots/crew-schedule.jpg", width: 1600, height: 1000 },
     ],
     features: ["Submittals & RFIs", "Procurement Tracking", "Crew Scheduling", "GPS Time Clock", "Labor vs. Bid", "Billing Projections"],
-    requestDemoHref: "/contact",
+    learnMoreHref: "https://www.build-cortex.com/home",
   },
 ];
