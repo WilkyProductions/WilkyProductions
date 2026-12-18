@@ -369,7 +369,11 @@ export const apps: AppListing[] = [
     description:
       "BuildCortex is a company hub built for specialty trade contractors: submittals, RFIs, procurement, crew scheduling, labor hours against the bid, and billing projections, all in one place everyone on the team can open — simple enough to pick up on day one, right from a phone in a work glove.",
     icon: { src: "/apps/build-cortex/icon.png", width: 512, height: 512 },
-    screenshots: [],
+    screenshots: [
+      { src: "/apps/build-cortex/screenshots/projects.jpg", width: 1600, height: 962 },
+      { src: "/apps/build-cortex/screenshots/daily-updates.jpg", width: 1600, height: 1000 },
+      { src: "/apps/build-cortex/screenshots/crew-schedule.jpg", width: 1600, height: 1000 },
+    ],
     features: ["Submittals & RFIs", "Procurement Tracking", "Crew Scheduling", "GPS Time Clock", "Labor vs. Bid", "Billing Projections"],
     requestDemoHref: "/contact",
   },
