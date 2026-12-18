@@ -308,6 +308,8 @@ export type AppListing = {
   playStoreUrl?: string;
   /** Installable web version that runs in the browser. */
   webAppUrl?: string;
+  /** For software with no store listing yet: a link to get in touch instead. */
+  requestDemoHref?: string;
 };
 
 export const apps: AppListing[] = [
@@ -359,5 +361,16 @@ export const apps: AppListing[] = [
     features: ["Turf War", "Fog of War", "Land Grab", "Siege", "Heist", "King of the Hill", "Bounty", "Dart Bingo", "Pirate Bingo", "Sniper", "X01", "Cricket", "Around the World", "Killer", "Baseball", "Knockout"],
     appStoreUrl: "https://apps.apple.com/us/app/bar-darts/id6825570461",
     webAppUrl: "/apps/bar-darts/play",
+  },
+  {
+    slug: "build-cortex",
+    name: "BuildCortex",
+    tagline: "Software your whole crew will actually use.",
+    description:
+      "BuildCortex is a company hub built for specialty trade contractors: submittals, RFIs, procurement, crew scheduling, labor hours against the bid, and billing projections, all in one place everyone on the team can open — simple enough to pick up on day one, right from a phone in a work glove.",
+    icon: { src: "/apps/build-cortex/icon.png", width: 512, height: 512 },
+    screenshots: [],
+    features: ["Submittals & RFIs", "Procurement Tracking", "Crew Scheduling", "GPS Time Clock", "Labor vs. Bid", "Billing Projections"],
+    requestDemoHref: "/contact",
   },
 ];

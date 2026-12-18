@@ -61,6 +61,13 @@ export default async function AppDetailPage({
                 >
                   Download on the App Store
                 </a>
+              ) : app.requestDemoHref ? (
+                <Link
+                  href={app.requestDemoHref}
+                  className="rounded-sm bg-accent px-6 py-3 text-sm font-semibold uppercase tracking-wide text-black transition-colors hover:bg-accent-dark"
+                >
+                  Request a Demo
+                </Link>
               ) : (
                 <span className="rounded-sm border-2 border-accent px-6 py-3 text-sm font-semibold uppercase tracking-wide text-accent">
                   Coming soon to the App Store
@@ -106,21 +113,23 @@ export default async function AppDetailPage({
           </div>
         )}
 
-        <div className="mt-12">
-          <h2 className="font-display text-lg uppercase tracking-wide">Screenshots</h2>
-          <div className="mt-4 flex gap-4 overflow-x-auto pb-4">
-            {app.screenshots.map((screenshot, i) => (
-              <Image
-                key={screenshot.src}
-                src={screenshot.src}
-                alt={`${app.name} screenshot ${i + 1}`}
-                width={screenshot.width}
-                height={screenshot.height}
-                className="h-80 w-auto shrink-0 rounded-sm border border-accent/40 shadow-[0_0_18px_rgba(34,182,242,0.3)] sm:h-[32rem]"
-              />
-            ))}
+        {app.screenshots.length > 0 && (
+          <div className="mt-12">
+            <h2 className="font-display text-lg uppercase tracking-wide">Screenshots</h2>
+            <div className="mt-4 flex gap-4 overflow-x-auto pb-4">
+              {app.screenshots.map((screenshot, i) => (
+                <Image
+                  key={screenshot.src}
+                  src={screenshot.src}
+                  alt={`${app.name} screenshot ${i + 1}`}
+                  width={screenshot.width}
+                  height={screenshot.height}
+                  className="h-80 w-auto shrink-0 rounded-sm border border-accent/40 shadow-[0_0_18px_rgba(34,182,242,0.3)] sm:h-[32rem]"
+                />
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="mt-12 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
           <Link href="/apps" className="font-semibold text-accent hover:underline">
