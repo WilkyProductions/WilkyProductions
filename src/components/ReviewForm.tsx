@@ -34,11 +34,13 @@ function StarPicker({
         >
           <svg
             viewBox="0 0 20 20"
-            className={`h-10 w-10 drop-shadow-[0_0_6px_rgba(34,182,242,0.5)] transition-colors sm:h-12 sm:w-12 ${
-              n <= active ? "fill-accent text-accent" : "fill-none text-border"
+            className={`h-10 w-10 transition-colors sm:h-12 sm:w-12 ${
+              n <= active
+                ? "fill-accent text-accent drop-shadow-[0_0_6px_rgba(34,182,242,0.5)]"
+                : "fill-none text-text-secondary"
             }`}
             stroke="currentColor"
-            strokeWidth="1"
+            strokeWidth="1.5"
           >
             <path d={STAR_PATH} />
           </svg>
